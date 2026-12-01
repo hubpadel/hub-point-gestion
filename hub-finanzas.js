@@ -21,8 +21,9 @@
  }
 
  const expenseMoney=x=>money(x===null||x===undefined?null:Number(x)===0?0:-Math.abs(Number(x)));
- function payrollGroups(costs,teachers){const groups=new Map();for(const x of costs){if(teachers?x.programa!=='Clases':x.tipo!=='Coordinación')continue;const person=String(x.concepto||'Sin nombre asignado').trim()||'Sin nombre asignado',program=teachers?'Clases':x.programa,key=JSON.stringify([person,program]);if(!groups.has(key))groups.set(key,{person,program,rows:[],total:0,paid:0,pending:0,unknown:0});const g=groups.get(key),amount=cents(x.importe);g.rows.push(x);g.total+=amount;if(x.estado==='Pago registrado')g.paid+=amount;else if(x.estado==='Pendiente de pago')g.pending+=amount;else g.unknown+=amount;}return [...groups.values()].sort((a,b)=>a.person.localeCompare(b.person,'es')||a.program.localeCompare(b.program,'es'));}
- function payrollDetail(group){const d=el('details'),summary=el('summary','Ver movimientos',d);for(const x of group.rows)el('p',x.fecha+' · '+expenseMoney(x.importe)+' · '+x.estado,d);return d;}
+ function teacherLabel(name){return ({'SEBASTIAN':'Sebastián','SEBAS SUELTA':'Sebastián Suelta'})[name]||name;}
+ function payrollGroups(costs,teachers){const groups=new Map();for(const x of costs){if(teachers?x.programa!=='Clases':x.tipo!=='Coordinación')continue;const person=String(x.concepto||'Sin nombre asignado').trim()||'Sin nombre asignado',program=teachers?'Clases':x.programa,key=JSON.stringify([person,program]);if(!groups.has(key))groups.set(key,{person:teachers?teacherLabel(person):person,program,rows:[],total:0,paid:0,pending:0,unknown:0});const g=groups.get(key),amount=cents(x.importe);g.rows.push(x);g.total+=amount;if(x.estado==='Pago registrado')g.paid+=amount;else if(x.estado==='Pendiente de pago')g.pending+=amount;else g.unknown+=amount;}return [...groups.values()].sort((a,b)=>a.person.localeCompare(b.person,'es')||a.program.localeCompare(b.program,'es'));}
+ function payrollDetail(group){const d=el('details'),summary=el('summary','Ver movimientos',d);if(group.program==='Clases'&&group.total===0)el('p','Liquidación en $0: revisar el porcentaje configurado del profesor.',d);for(const x of group.rows)el('p',x.fecha+' · '+expenseMoney(x.importe)+' · '+x.estado,d);return d;}
  function render(){const a=data.actual,b=data.comparado,c=a.calculos;wipe();renderRule(a);renderTotals(a);$('#financePrintTitle').textContent='Informe financiero · '+label(a.mes);
   const name=p=>p==='Corporativos'?'Torneos corporativos':p==='Alquileres de canchas'?'Ingresos de bar':p;
   const autoPrograms=['Clases','Partidos','Corporativos','Torneos','Canchas abiertas','Abonos de canchas','Alquileres de canchas'];
@@ -52,6 +53,7 @@
   }
   const teachers=payrollGroups(a.costos,true);
   table($('#financeAutoOut'),['Profesor','Liquidación calculada del mes','Detalle'],teachers.map(g=>[g.person,expenseMoney(g.total/100),payrollDetail(g)]));
+  if(teachers.some(g=>g.total===0))el('p','Hay profesores con liquidación en $0. Revisá su porcentaje configurado antes de pagar.',$('#financeAutoOut'));
   el('p','Total de profesores: '+expenseMoney(teachers.reduce((n,g)=>n+g.total,0)/100),$('#financeAutoOut'));
   el('h3','Pago a coordinadores · por nombre y actividad',$('#financeAutoOut'));
   const coordinators=payrollGroups(a.costos,false);
