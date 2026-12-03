@@ -10,6 +10,7 @@
  make('p','Partidos de dos parejas · femenina, masculina o mixta · todas las categorías.',section);
  const toolbar=make('div',undefined,section);toolbar.className='toolbar';
  button('+ Nuevo partido',toolbar,()=>edit());button('Actualizar',toolbar,()=>load());
+ const ownerFilter=field(toolbar,'Armado por','select','Todos',['Todos','Clari','Tamy','Clari y Tamy','Sin asignar']);ownerFilter.onchange=()=>load();
  const status=make('p','',section);status.setAttribute('role','status');
  make('h3','Partidos pendientes',section);
  const list=make('div',undefined,section);
@@ -24,7 +25,9 @@
  const dialog=make('dialog',undefined,section);dialog.className='torneo-dialog';
  const form=make('form',undefined,dialog);form.id='partidoForm';const heading=make('h3','Nuevo partido',form);
  const fields=make('div',undefined,form);fields.className='torneo-fields';const f={};
- for(const [k,l,t] of [['titulo','Nombre del partido','text'],['fecha','Fecha','date'],['inicio','Desde','select'],['fin','Hasta','select'],['tipo','Tipo','select'],['categoria','Categoría','text'],['precio','Precio por jugador','number'],['costo_cancha','Costo de canchas','number'],['coordinador','Coordinador/a','text'],['coordinador_importe','Costo de coordinación','number'],['notas','Observaciones','text'],['armado_por','Armado por','select']]){f[k]=field(fields,l,t,'',k==='tipo'?['Femenina','Masculina','Mixta']:k==='armado_por'?['','Clari','Tamy']:[]);f[k].required=!['coordinador','notas','armado_por'].includes(k);}
+ for(const [k,l,t] of [['titulo','Nombre del partido','text'],['fecha','Fecha','date'],['inicio','Desde','select'],['fin','Hasta','select'],['tipo','Tipo','select'],['categoria','Categoría','text'],['precio','Precio por jugador','number'],['costo_cancha','Costo de canchas','number'],['coordinador','Coordinador/a','text'],['coordinador_importe','Costo de coordinación','number'],['notas','Observaciones','text'],['armado_por','Armado por','select']]){f[k]=field(fields,l,t,'',k==='tipo'?['Femenina','Masculina','Mixta']:k==='armado_por'?['','Clari','Tamy','Clari y Tamy']:[]);f[k].required=!['coordinador','notas','armado_por'].includes(k);}
+ f.armado_por.options[0].value='';f.armado_por.options[0].textContent='Sin asignar · revisar';
+ make('p','Indicá quién armó el partido. Si trabajaron las dos, elegí Clari y Tamy. La comisión se consulta en Administración.',fields);
  for(const key of ['inicio','fin']){f[key].replaceChildren();for(const t of core.times(key==='fin')){const o=make('option',t.label,f[key]);o.value=t.value;}}
  f.categoria.setAttribute('list','partidoCategorias');const categories=make('datalist',undefined,form);categories.id='partidoCategorias';for(const c of ['9na','8va','7ma','6ta','5ta','4ta','3ra','2da','1ra','Suma 10','Suma 11','Suma 12','Suma 13','Suma 14','Suma 15','Libre']){make('option',c,categories).value=c;}
  const namesList=make('datalist',undefined,form);namesList.id='partidoJugadores';let known=[];async function loadNames(){try{const [players,students]=await Promise.all([PointCorporativos.readAll(()=>db.from('jugadores').select('id,nombre,telefono').order('id')),PointCorporativos.readAll(()=>db.from('alumnos').select('id,nombre,telefono').order('id'))]);known=[...players,...students];namesList.replaceChildren();for(const name of new Set(known.map(x=>x.nombre).filter(Boolean)))make('option',name,namesList).value=name;}catch(e){/* El nombre también puede cargarse manualmente. */}}
@@ -64,22 +67,39 @@
  }
  f.precio.addEventListener('input',()=>{for(const box of roster.children)if(box._fresh)for(const r of box._players)if(!r.importe.dataset.manual&&Number(r.cobrado.value)===0){r.importe.value=f.precio.value;box.dispatchEvent(new Event('input'));}});
  async function fetchEvents(){const data=await PointCorporativos.readAll(()=>db.from('partidos').select('*,actividad:planner_actividades(*)').order('id'));return data;}
- async function load(){const token=++generation;status.textContent='Consultando partidos…';try{const data=await fetchEvents();if(token!==generation)return;events=data.filter(e=>e.actividad);list.replaceChildren();played.replaceChildren();archivedList.replaceChildren();
-   const archived=events.filter(e=>e.archivado_en).length;
+ async function load(){const token=++generation;status.textContent='Consultando partidos…';try{const data=await fetchEvents();if(token!==generation)return;events=data.filter(e=>e.actividad);const matches=events.filter(e=>ownerFilter.value==='Todos'||(e.datos.armado_por||'Sin asignar')===ownerFilter.value);list.replaceChildren();played.replaceChildren();archivedList.replaceChildren();
+   const archived=matches.filter(e=>e.archivado_en).length;
    archiveTitle.textContent='Partidos archivados ('+archived+')';
    if(!archived)make('p','No hay partidos archivados.',archivedList);
-   const finalized=events.filter(e=>e.finalizado_en).length;
+   const finalized=matches.filter(e=>e.finalizado_en).length;
    historyTitle.textContent='Partidos jugados ('+finalized+')';
-   if(events.length===finalized+archived)make('p','No hay partidos pendientes.',list);
+   if(matches.length===finalized+archived)make('p','No hay partidos pendientes.',list);
    if(!finalized)make('p','Todavía no hay partidos finalizados.',played);
-   for(const e of events.sort((a,b)=>b.actividad.fecha.localeCompare(a.actividad.fecha))){
+   if(!matches.length)make('p','No hay partidos con este filtro.',list);
+   for(const e of matches.sort((a,b)=>b.actividad.fecha.localeCompare(a.actividad.fecha))){
     const card=make('div',undefined,e.archivado_en?archivedList:e.finalizado_en?played:list);card.className='card';make('h3',e.actividad.titulo,card);if(e.finalizado_en)make('span','Finalizado',card).className='badge good';else if(e.archivado_en)make('span','Archivado',card).className='badge';make('p',`${e.actividad.fecha} · ${e.actividad.inicio.slice(0,5)}–${e.actividad.fin.slice(0,5)==='24:00'?'00:00':e.actividad.fin.slice(0,5)} · Canchas ${e.actividad.canchas.join(', ')} · ${e.datos.tipo} ${e.datos.categoria}`,card);make('p',`${e.datos.parejas.filter(p=>p.estado!=='Cancelada').length} parejas · ${money(core.cents(e.datos.precio))} por jugador`,card);
+    make('p','Armado por: '+(e.datos.armado_por||'Sin asignar'),card);
+    button('Cambiar quién lo armó',card,()=>assignOwner(e));
     for(const [index,p] of e.datos.parejas.entries()){const pairCard=make('div',undefined,card);pairCard.className='torneo-pair-card';make('h4','PAREJA '+(index+1),pairCard);make('strong',p.jugadores.map(j=>j.nombre).join(' + '),pairCard).className='torneo-pair-names';make('p','Estado de la pareja: '+core.pairState(p),pairCard);for(const j of p.jugadores)make('p',`${j.nombre} · Pago individual: ${core.state(j)} · Asistencia: ${j.presencia}`,pairCard);}
     button(e.finalizado_en||e.archivado_en?'Ver partido':'Ver / editar y registrar pagos',card,()=>edit(e.id));
     if(!e.archivado_en)button(e.finalizado_en?'Reabrir partido':'Finalizar partido',card,()=>closeMatch(e));
     if(!e.finalizado_en)button(e.archivado_en?'Recuperar partido':'Quitar de pendientes',card,()=>archiveMatch(e));button('Ver en Agenda',card,()=>{$('#agendaDate').value=e.actividad.fecha;switchView('agenda');$('#agendaDate').dispatchEvent(new Event('change'));});const footer=make('div',undefined,card);footer.className='torneo-download';const dl=button('Descargar las parejas inscritas',footer,()=>downloadPairs(e.id,status,dl));}
-   status.textContent=`${events.length-finalized-archived} pendiente(s) · ${finalized} finalizado(s) · ${archived} archivado(s).`;
+   status.textContent=`${matches.length-finalized-archived} pendiente(s) · ${finalized} finalizado(s) · ${archived} archivado(s).`;
   }catch(e){status.textContent='No se pudieron consultar los partidos: '+e.message;}}
+ const ownerDialog=make('dialog',undefined,section);ownerDialog.className='torneo-dialog';
+ const ownerForm=make('form',undefined,ownerDialog);const ownerTitle=make('h3','Asignar quién armó el partido',ownerForm);
+ const ownerField=field(ownerForm,'Armado por','select','',['','Clari','Tamy','Clari y Tamy']);
+ ownerField.options[0].value='';ownerField.options[0].textContent='Sin asignar · revisar';
+ const ownerStatus=make('p','',ownerForm);ownerStatus.setAttribute('role','status');
+ const ownerSave=make('button','Guardar responsable',ownerForm);ownerSave.type='submit';
+ const ownerCancel=button('Cancelar',ownerForm,()=>ownerDialog.close());let ownerEvent=null;
+ function assignOwner(e){if(busy)return;ownerEvent=e;ownerTitle.textContent='Armado por · '+e.actividad.titulo;ownerField.value=e.datos.armado_por||'';ownerStatus.textContent='Podés corregir la atribución sin reabrir el partido ni modificar sus cobros.';ownerDialog.showModal();}
+ ownerForm.onsubmit=async e=>{e.preventDefault();if(busy||!ownerEvent)return;busy=true;ownerSave.disabled=ownerCancel.disabled=true;try{
+  const response=await db.from('partidos').update({datos:{...ownerEvent.datos,armado_por:ownerField.value}}).eq('id',ownerEvent.id).eq('revision',ownerEvent.revision).select('id').maybeSingle();
+  if(response.error)throw response.error;if(!response.data)throw Error('El partido cambió. Actualizá la lista antes de volver a asignarlo.');
+  ownerDialog.close();window.dispatchEvent(new Event('point:partidos'));await load();
+ }catch(error){ownerStatus.textContent='No se guardó: '+error.message;}finally{busy=false;ownerSave.disabled=ownerCancel.disabled=false;}};
+ ownerDialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
  async function archiveMatch(event){
   if(busy)return;
   busy=true;
