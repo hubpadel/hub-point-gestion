@@ -36,25 +36,30 @@
   const outs=[['Profesores de clases',costSum('Clases'),'Liquidación estimada; ver detalle'],['Coordinadores de canchas abiertas',costSum('Canchas abiertas','Coordinación'),'Según registro de cada actividad'],['Coordinadores de partidos',costSum('Partidos','Coordinación'),'Costo registrado; no confirma pago'],['Coordinadores de torneos',costSum('Torneos','Coordinación'),'Costo registrado; no confirma pago'],['Incentivo Clari y Tamy · 10%',a.incentivo_partidos?.importe||0,'A liquidar · por cobros del mes'],['Comisión HUB · 10%',c.comision_hub,'Calculada; no confirma pago']];
   const otherCosts=a.costos.filter(x=>!['Clases','Canchas abiertas','Partidos','Torneos'].includes(x.programa));if(otherCosts.length)outs.push(['Otros egresos automáticos registrados',sum(otherCosts),'Ver detalle de actividades']);
   table($('#financeAutoOut'),['Concepto','Egreso ARS','Estado'],outs.map(([n,v,s])=>[n,expenseMoney(v),s]));
-  el('h3','Pago a profesores de clases · por nombre',$('#financeAutoOut'));
-  el('p','Liquidación calculada sobre los cobros de clases y el porcentaje configurado de cada profesor. El sistema no registra aquí pagos realizados al profesor: este total no es un saldo pendiente confirmado. Las recuperaciones no generan otra liquidación.',$('#financeAutoOut'));
   const incentive=a.incentivo_partidos;
   if(incentive){
    const rows=incentive.partidos;
    const month=a.mes.slice(0,7);
    el('h3','Partidos armados e incentivo mensual · Clari y Tamy',$('#financeAutoOut'));
-   el('p','Incentivo total del equipo del 10% sobre cobros registrados en el mes. Se incorpora a los egresos como importe a liquidar.',$('#financeAutoOut'));
+   el('p','El incentivo es el 10% de los cobros registrados del mes: si lo armó una sola, recibe el 10%; si figura Clari y Tamy, recibe el 5% cada una. Se descuenta una sola vez como egreso a liquidar.',$('#financeAutoOut'));
    table($('#financeAutoOut'),['Responsable','Partidos completos del mes','Partidos con cobros del mes','Ingreso cobrado del mes','Incentivo 10%'],['Clari','Tamy','Clari y Tamy','Sin asignar'].map(person=>{
     const part=rows.filter(x=>x.responsable===person&&!x.archivado);
     const revenue=part.reduce((n,x)=>n+cents(x.cobrado),0)/100;
-    return[person,part.filter(x=>x.fecha.slice(0,7)===month&&Number(x.parejas)===2).length,part.filter(x=>Number(x.cobrado)>0).length,money(revenue),person==='Sin asignar'?'Revisar responsable':expenseMoney(Math.round(revenue*10)/100)];
+    return[person,part.filter(x=>x.fecha.slice(0,7)===month&&Number(x.parejas)===2).length,part.filter(x=>Number(x.cobrado)>0).length,money(revenue),person==='Sin asignar'?'Revisar responsable':expenseMoney(part.reduce((n,x)=>n+cents(x.incentivo),0)/100)];
    }));
    el('p','Total cobrado atribuible al equipo: '+money(incentive.base)+' · Incentivo a liquidar: '+expenseMoney(incentive.importe),$('#financeAutoOut'));
+   if(incentive.distribucion){
+    el('h4','Comisión mensual para cada una',$('#financeAutoOut'));
+    table($('#financeAutoOut'),['Empleada','Cobrado de sus partidos individuales','Cobrado de partidos conjuntos','Comisión individual · 10%','Comisión compartida · 5%','Total a liquidar'],incentive.distribucion.map(x=>[x.responsable,money(x.base_individual),money(x.base_compartida),expenseMoney(x.incentivo_individual),expenseMoney(x.incentivo_compartido),expenseMoney(x.importe)]));
+    el('p','La base de partidos conjuntos se muestra para ambas, pero el ingreso y el egreso se contabilizan una sola vez. Los totales son a liquidar; no confirman un pago realizado.',$('#financeAutoOut'));
+   }
    if(Number(incentive.sin_asignar)>0)el('p','Cobros pendientes de atribuir: '+money(incentive.sin_asignar)+'. Completá Armado por en esos partidos para recalcular.',$('#financeAutoOut'));
    const detail=el('details',undefined,$('#financeAutoOut'));
    el('summary','Ver detalle de partidos e ingresos',detail);
-   table(detail,['Fecha de juego','Partido','Responsable','Parejas','Estado','Cobrado en el mes','Incentivo'],rows.map(x=>[x.fecha+' '+String(x.hora).slice(0,5),x.titulo,x.responsable,x.parejas,x.archivado?'Archivado':x.finalizado?'Finalizado':Number(x.parejas)===2?'Completo':'Incompleto',money(x.cobrado),expenseMoney(x.incentivo)]));
+   table(detail,['Fecha de juego','Partido','Responsable','Parejas','Estado','Cobrado en el mes','Incentivo total','Para Clari','Para Tamy'],rows.map(x=>[x.fecha+' '+String(x.hora).slice(0,5),x.titulo,x.responsable,x.parejas,x.archivado?'Archivado':x.finalizado?'Finalizado':Number(x.parejas)===2?'Completo':'Incompleto',money(x.cobrado),expenseMoney(x.incentivo),expenseMoney(x.incentivo_clari),expenseMoney(x.incentivo_tamy)]));
   }
+  el('h3','Pago a profesores de clases · por nombre',$('#financeAutoOut'));
+  el('p','Liquidación calculada sobre los cobros de clases y el porcentaje configurado de cada profesor. El sistema no registra aquí pagos realizados al profesor: este total no es un saldo pendiente confirmado. Las recuperaciones no generan otra liquidación.',$('#financeAutoOut'));
   const teachers=payrollGroups(a.costos,true);
   table($('#financeAutoOut'),['Profesor','Liquidación calculada del mes','Detalle'],teachers.map(g=>[g.person,expenseMoney(g.total/100),payrollDetail(g)]));
   if(teachers.some(g=>g.total===0))el('p','Hay profesores con liquidación en $0. Revisá su porcentaje configurado antes de pagar.',$('#financeAutoOut'));
@@ -140,9 +145,10 @@
  $('#financeExport').onclick=()=>{if(!allowed||!data||loadedKey!==key()||dirty||totalsDirty)return;const a=data.actual,b=data.comparado,rows=[['POINT · Informe financiero mensual',a.mes.slice(0,7)],['Comparado con',b.mes.slice(0,7)],['Generado',a.generado_en],['Moneda','ARS'],['Criterio','Canchas abiertas por mes de actividad; clases por cobros registrados; manuales por mes. Egresos = gastos fijos del club + profesores + coordinadores + otros gastos + HUB. El total es un resumen; no se descuenta de nuevo además de sus componentes. No confirma pagos ni saldo bancario.'],[],['Resumen',label(a.mes),label(b.mes)]];
  for(const [title,k] of [['Ingresos registrados','ingresos'],['Total de egresos del mes','egresos_totales'],['Gastos fijos del club','gastos_predio'],['Costos de actividades e incentivo','costos'],['Otros gastos privados','otros_gastos'],['Comisión HUB','comision_hub'],['Resultado mensual','resultado']])rows.push([title,...[a,b].map(d=>d.calculos[k]==null?'Pendiente':['egresos_totales','gastos_predio','costos','otros_gastos','comision_hub'].includes(k)?-Math.abs(d.calculos[k]):d.calculos[k])]);
  if(a.incentivo_partidos){
- rows.push([],['PARTIDOS E INCENTIVO CLARI Y TAMY'],['Base de cobros del equipo',a.incentivo_partidos.base],['Incentivo total 10%',-a.incentivo_partidos.importe],['Cobros sin responsable',a.incentivo_partidos.sin_asignar],['Fecha de juego','Partido','Responsable','Parejas','Estado','Cobrado en el mes','Incentivo a liquidar']);
- for(const x of a.incentivo_partidos.partidos)rows.push([x.fecha,x.titulo,x.responsable,x.parejas,x.archivado?'Archivado':x.finalizado?'Finalizado':'Pendiente',x.cobrado,-x.incentivo]);
+ rows.push([],['PARTIDOS E INCENTIVO CLARI Y TAMY'],['Base de cobros del equipo',a.incentivo_partidos.base],['Incentivo total 10%',-a.incentivo_partidos.importe],['Cobros sin responsable',a.incentivo_partidos.sin_asignar],['Fecha de juego','Partido','Responsable','Parejas','Estado','Cobrado en el mes','Incentivo a liquidar','Para Clari','Para Tamy']);
+ for(const x of a.incentivo_partidos.partidos)rows.push([x.fecha,x.titulo,x.responsable,x.parejas,x.archivado?'Archivado':x.finalizado?'Finalizado':'Pendiente',x.cobrado,-x.incentivo,-x.incentivo_clari,-x.incentivo_tamy]);
  }
+ if(a.incentivo_partidos?.distribucion){rows.push([],['REPARTO DE INCENTIVO DE PARTIDOS'],['Empleada','Base individual','Base compartida (se muestra en ambas; no duplicar ingreso)','Comisión individual 10%','Comisión compartida 5%','Total a liquidar']);for(const x of a.incentivo_partidos.distribucion)rows.push([x.responsable,x.base_individual,x.base_compartida,-x.incentivo_individual,-x.incentivo_compartido,-x.importe]);}
  rows.push([],['INGRESOS DE CLASES POR PROFESOR / MODALIDAD'],['Concepto','Ingreso del mes ARS']);for(const g of classIncomeGroups(a.cobros))rows.push([g.label,g.total/100]);
  rows.push([],['LIQUIDACIÓN DE PROFESORES POR NOMBRE'],['Profesor','Liquidación calculada ARS','Criterio']);for(const g of payrollGroups(a.costos,true))rows.push([g.person,-g.total/100,'No confirma saldo pendiente: no hay registro de pagos realizados al profesor']);
  rows.push([],['COORDINADORES POR NOMBRE Y ACTIVIDAD'],['Coordinador','Actividad','Total ARS','Pago registrado','Pendiente registrado','Sin confirmación']);for(const g of payrollGroups(a.costos,false))rows.push([g.person,g.program,-g.total/100,-g.paid/100,-g.pending/100,-g.unknown/100]);
