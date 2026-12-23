@@ -948,8 +948,8 @@ function moveDay(n){const d=new Date($('#agendaDate').value+'T12:00:00');d.setDa
 $('#prevDay').onclick=()=>moveDay(-1);$('#nextDay').onclick=()=>moveDay(1);$('#todayBtn').onclick=()=>{$('#agendaDate').value=localISO();renderAgenda()};$('#agendaDate').onchange=renderAgenda;$('#agendaTeacherFilter').onchange=renderAgenda;$('#financeMonth').onchange=renderFinance;
 $('#agendaDate').value=localISO();$('#financeMonth').value=monthKey(localISO());$('#reportFrom').value=localISO();$('#reportTo').value=plusMonths(localISO(),1);
 refreshAll();
-setInterval(()=>{if(!document.querySelector('.modal.open'))refreshAll()},5000);
-window.addEventListener('focus',()=>{if(!document.querySelector('.modal.open'))refreshAll()});
+setInterval(()=>{if(!document.querySelector('.modal.open, dialog[open]'))refreshAll()},5000);
+window.addEventListener('focus',()=>{if(!document.querySelector('.modal.open, dialog[open]'))refreshAll()});
 
 if($('#financeMonth'))$('#financeMonth').addEventListener('change',()=>renderOpenCourtFinance());
 </script>
@@ -959,7 +959,7 @@ if($('#financeMonth'))$('#financeMonth').addEventListener('change',()=>renderOpe
 <script>
 (()=>{const nav=document.querySelector('header nav')||document.querySelector('nav');if(!nav||document.getElementById('pointAdminAccess'))return;const button=document.createElement('button');button.id='pointAdminAccess';button.type='button';button.textContent='Administración 🔒';button.addEventListener('click',()=>{window.location.href=new URL('administracion.html',window.location.href).href;});nav.append(button);})();
 </script>
-<script src="partidos-core.js?v=20261105"></script><script src="partidos.js?v=20261203-responsables"></script><script src="point-premios-recepcion.js?v=20261222-identidad"></script><script src="point-editar-clases.js?v=20261223-editar"></script></body></html>
+<script src="partidos-core.js?v=20261105"></script><script src="partidos.js?v=20261203-responsables"></script><script src="point-premios-recepcion.js?v=20261222-identidad"></script><script src="point-editar-clases.js?v=20261223-reagendar2"></script></body></html>
 
 
 

@@ -17,9 +17,9 @@ begin
  perform 1 from public.clases where id=any(ids) order by id for update;
  if (select count(*) from public.clases where id=any(ids))<>n then raise exception 'La clase cambió o ya no está disponible. Actualizá y volvé a abrirla.';end if;
  select * into anchor from public.clases where id=ids[1];
- if exists(select 1 from public.clases c where c.id=any(ids) and (c.fecha,c.hora,c.profesor_id,c.grupo_id) is distinct from (anchor.fecha,anchor.hora,anchor.profesor_id,anchor.grupo_id)) then raise exception 'Seleccioná una sola clase de la agenda';end if;
+ if exists(select 1 from public.clases c where c.id=any(ids) and (c.fecha,c.hora,c.grupo_id) is distinct from (anchor.fecha,anchor.hora,anchor.grupo_id)) then raise exception 'Seleccioná una sola clase de la agenda';end if;
  if anchor.grupo_id is null and n<>1 then raise exception 'Las inscripciones no pertenecen a una misma clase';end if;
- if anchor.grupo_id is not null and (select count(*) from public.clases c where c.grupo_id=anchor.grupo_id and c.fecha=anchor.fecha and c.hora=anchor.hora and c.profesor_id=anchor.profesor_id)<>n then raise exception 'Cambió la cantidad de jugadores. Volvé a abrir la clase.';end if;
+ if anchor.grupo_id is not null and (select count(*) from public.clases c where c.grupo_id=anchor.grupo_id and c.fecha=anchor.fecha and c.hora=anchor.hora)<>n then raise exception 'Cambió la cantidad de jugadores. Volvé a abrir la clase.';end if;
  if exists(
  select 1 from public.clases c join jsonb_populate_recordset(null::public.clases,p_original) o on o.id=c.id
  where (c.alumno_id,c.profesor_id,c.fecha,c.hora,c.estado,c.grupo_id,c.clase_fija_id,c.importe_esperado,c.observaciones)

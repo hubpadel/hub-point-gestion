@@ -12,14 +12,26 @@
  const message=make('p','',form);message.setAttribute('role','status');
  const actions=make('div',undefined,form);actions.className='toolbar';const save=make('button','Guardar y reagendar',actions);save.type='submit';save.className='primary';const cancel=make('button','Volver',actions);cancel.type='button';
  make('p','En clases fijas, estos cambios corresponden sólo a esta fecha. Para suspensiones por lluvia o recuperaciones, usá Clases a recuperar.',form).className='muted';
- let original=[],choices=[],busy=false,opening=0;
+ let original=[],choices=[],busy=false,opening=0,dayRequest=0;
+ // Carga también fechas posteriores a las primeras 1.000 filas del historial.
+ async function loadDay(){
+  const field=document.querySelector('#agendaDate'),selected=field.value,token=++dayRequest;
+  try{const result=await db.from('clases').select('*').eq('fecha',selected).order('hora').order('id');if(result.error)throw result.error;
+   if(token!==dayRequest||field.value!==selected)return false;
+   const fresh=result.data||[],ids=new Set(fresh.map(c=>c.id));classes=classes.filter(c=>c.fecha!==selected&&!ids.has(c.id)).concat(fresh);renderAgenda();return true;
+  }catch(e){if(token===dayRequest&&field.value===selected)setStatus('No se pudo actualizar la fecha de la agenda: '+e.message,true);return false;}
+ }
+ const baseRefresh=window.refreshAll;window.refreshAll=async()=>{await baseRefresh();return loadDay();};
+ document.querySelector('#agendaDate').addEventListener('change',loadDay);
+ for(const id of ['prevDay','nextDay','todayBtn'])document.querySelector('#'+id).addEventListener('click',loadDay);
+
  const option=(select,value,text)=>{const o=make('option',text,select);o.value=value;};
  cancel.onclick=()=>{if(!busy){opening++;dialog.close();}};dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();else opening++;});
  window.pointEditClass=async id=>{
   if(busy)return;const token=++opening;original=[];choices=[];roster.replaceChildren();message.textContent='Cargando clase…';save.disabled=true;info.textContent='';dialog.showModal();
   try{
    const a=await db.from('clases').select('*').eq('id',id).single();if(a.error)throw a.error;if(!a.data)throw Error('La clase ya no está disponible.');const c=a.data;
-   const result=c.grupo_id?await db.from('clases').select('*').eq('grupo_id',c.grupo_id).eq('fecha',c.fecha).eq('hora',c.hora).eq('profesor_id',c.profesor_id).order('id'):{data:[c]};
+   const result=c.grupo_id?await db.from('clases').select('*').eq('grupo_id',c.grupo_id).eq('fecha',c.fecha).eq('hora',c.hora).order('id'):{data:[c]};
    if(result.error)throw result.error;if(token!==opening||!dialog.open)return;
    if(!result.data?.some(r=>r.id===id))throw Error('La clase cambió. Volvé a abrirla.');original=result.data;
    date.value=c.fecha;time.replaceChildren();for(const t of [...new Set([...TIMES,c.hora.slice(0,5)])].sort())option(time,t,t);time.value=c.hora.slice(0,5);
@@ -37,7 +49,7 @@
   const participants=choices.map(c=>({id:c.id,alumno_id:c.select.value}));if(new Set(participants.map(p=>p.alumno_id)).size!==participants.length){message.textContent='Elegí un jugador diferente para cada lugar.';return;}
   const selectedDate=date.value;busy=true;save.disabled=cancel.disabled=true;message.textContent='Guardando cambios…';
   try{const r=await db.rpc('hub_clase_editar',{p_original:original,p_fecha:selectedDate,p_hora:time.value,p_profesor:teacher.value,p_alumnos:participants});if(r.error)throw r.error;
-   dialog.close();document.querySelector('#agendaDate').value=selectedDate;switchView('agenda');await refreshAll();document.querySelector('#agendaDate').dispatchEvent(new Event('change'));setStatus('Clase actualizada y reagendada para '+selectedDate+'.');
+   dialog.close();document.querySelector('#agendaDate').value=selectedDate;switchView('agenda');const refreshed=await refreshAll();document.querySelector('#agendaDate').dispatchEvent(new Event('change'));if(refreshed!==false)setStatus('Clase actualizada y reagendada para '+selectedDate+'.');
   }catch(err){message.textContent='No se guardó el cambio: '+err.message+' Si hubo un corte de conexión, actualizá la agenda antes de reintentar.';}
   finally{busy=false;save.disabled=cancel.disabled=false;}
  };
