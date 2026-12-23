@@ -1,0 +1,41 @@
+set local role anon;
+do $test$
+declare a uuid; b uuid; c uuid; prof uuid; group_id uuid:=gen_random_uuid(); x uuid:=gen_random_uuid(); y uuid:=gen_random_uuid(); z uuid:=gen_random_uuid(); pay uuid:=gen_random_uuid(); snapshot jsonb; participants jsonb; d date:='2198-02-02'; result jsonb;
+begin
+ begin
+ select id into a from public.alumnos order by id limit 1;
+ select id into b from public.alumnos where id<>a order by id limit 1;
+ select id into c from public.alumnos where id not in(a,b) order by id limit 1;
+ select id into prof from public.profesores where activo order by id limit 1;
+ if a is null or b is null or c is null or prof is null then raise exception 'Faltan registros de referencia para la prueba';end if;
+ if exists(select 1 from public.clases where fecha between d and d+21) then raise exception 'Fechas de prueba ocupadas';end if;
+ insert into public.clases(id,alumno_id,profesor_id,grupo_id,fecha,hora,estado,importe_esperado) values(x,a,prof,group_id,d,'08:00','Pendiente',12345),(y,b,prof,group_id,d,'08:00','Pendiente',6789);
+ set constraints all immediate;
+ set constraints all deferred;
+ select jsonb_agg(to_jsonb(t) order by t.id) into snapshot from public.clases t where id in(x,y);
+ participants:=jsonb_build_array(jsonb_build_object('id',x,'alumno_id',b),jsonb_build_object('id',y,'alumno_id',a));
+ result:=public.hub_clase_editar(snapshot,d+7,'09:00',prof,participants);
+ set constraints all immediate;
+ set constraints all deferred;
+ if (select count(*) from public.clases where id in(x,y) and fecha=d+7 and hora='09:00' and grupo_id=group_id)<>2 then raise exception 'No reagendó el grupo completo';end if;
+ if not exists(select 1 from public.clases where id=x and alumno_id=b and importe_esperado=12345 and estado='Pendiente') then raise exception 'Perdió importe, asistencia o sustitución';end if;
+ begin perform public.hub_clase_editar(snapshot,d+8,'10:00',prof,participants);raise exception 'Aceptó datos desactualizados';exception when others then if sqlerrm<>'Otra persona modificó esta clase. Actualizá antes de guardar.' then raise;end if;end;
+ select jsonb_agg(to_jsonb(t) order by t.id) into snapshot from public.clases t where id in(x,y);
+ insert into public.pagos(id,alumno_id,profesor_id,tipo_pago,clase_id,fecha_cobro,importe,medio_pago) values(pay,b,prof,'Por clase',x,current_date,12345,'Efectivo');
+ begin perform public.hub_clase_editar(snapshot,d+8,'10:00',prof,jsonb_build_array(jsonb_build_object('id',x,'alumno_id',c),jsonb_build_object('id',y,'alumno_id',a)));raise exception 'Transfirió un pago a otro alumno';exception when others then if sqlerrm<>'Un jugador que querés reemplazar tiene un pago vinculado a esta clase. Revisá ese pago en Pagos antes de cambiar el jugador.' then raise;end if;end;
+ result:=public.hub_clase_editar(snapshot,d+8,'10:00',prof,participants);
+ set constraints all immediate;
+ set constraints all deferred;
+ if not exists(select 1 from public.pagos where id=pay and clase_id=x and alumno_id=b and importe=12345) then raise exception 'Modificó el cobro';end if;
+ select jsonb_agg(to_jsonb(t) order by t.id) into snapshot from public.clases t where id in(x,y);
+ begin perform public.hub_clase_editar(snapshot,d+9,'11:00',prof,jsonb_build_array(jsonb_build_object('id',x,'alumno_id',b),jsonb_build_object('id',y,'alumno_id',b)));raise exception 'Aceptó jugadores repetidos';exception when others then if sqlerrm<>'Elegí un jugador diferente para cada lugar de la clase' then raise;end if;end;
+ insert into public.clases(id,alumno_id,profesor_id,grupo_id,fecha,hora,estado,importe_esperado) values(z,c,prof,gen_random_uuid(),d+9,'11:00','Pendiente',1000);
+ set constraints all immediate;
+ set constraints all deferred;
+ begin perform public.hub_clase_editar(snapshot,d+9,'11:00',prof,participants);raise exception 'Duplicó horario del profesor';exception when others then if sqlerrm<>'El profesor ya tiene otra clase en ese día y horario' then raise;end if;end;
+ if (select count(*) from public.clases where id in(x,y) and fecha=d+8 and hora='10:00')<>2 then raise exception 'Dejó cambios parciales tras error';end if;
+ raise sqlstate 'ZX001' using message='Revertir todos los datos de prueba';
+ exception when sqlstate 'ZX001' then null;
+ end;
+end $test$;
+select 'OK: grupo, sustitución, mismos IDs, cobros intactos, conflictos, concurrencia y rollback como recepción' validacion;
